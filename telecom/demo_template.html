@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Shanghai Telecom — мониторинг сессий</title>
+<style>
+:root{color-scheme:light;--ink:#1e2830;--muted:#52666d;--line:#cbd9d7;--paper:#f4f8f6;--teal:#086956;--dark:#102d2b;--red:#a64529}
+*{box-sizing:border-box}body{margin:0;color:var(--ink);background:var(--paper);font:16px/1.53 "Segoe UI",Arial,sans-serif}
+header{background:var(--dark);color:white;padding:44px max(5vw,calc((100vw - 1060px) / 2)) 32px}
+header p{max-width:680px;color:#cde4dc;margin-bottom:0}header small{color:#8edec7;font-weight:650}
+h1{font-size:clamp(34px,6vw,66px);margin:7px 0;letter-spacing:-.05em;line-height:1.04}
+h2{font-size:clamp(26px,4vw,36px);line-height:1.13;margin:6px 0 16px;letter-spacing:-.03em}
+h3{margin:28px 0 8px}main{max-width:1060px;margin:auto;padding:0 20px 70px}
+nav{display:flex;gap:8px;flex-wrap:wrap;border-bottom:1px solid var(--line);margin:14px 0 26px;padding-bottom:11px}
+button,select{font:inherit;color:var(--ink);border:1px solid #aebfbb;padding:7px 12px;border-radius:4px;background:white}
+button{cursor:pointer}button[aria-selected="true"],button.primary{background:var(--teal);color:white;border-color:var(--teal)}
+:focus-visible{outline:2px solid #bd4f24;outline-offset:3px}
+.lede{max-width:800px;color:var(--muted)}
+.metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:16px;margin:20px 0}
+.metric{border-top:2px solid #11715b;padding:9px 0}.metric strong{display:block;font-size:clamp(23px,4.2vw,37px);line-height:1.12}.metric span{display:block;padding-top:6px;color:var(--muted);font-size:14px}
+.two{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:24px}
+.frame{background:white;border:1px solid var(--line);border-radius:8px;margin:16px 0;padding:14px}
+.row{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+.row label{font-weight:600}.row select{max-width:100%}
+canvas{display:block;width:100%;height:250px}.legend{display:flex;flex-wrap:wrap;gap:17px;color:var(--muted);font-size:13px}
+.legend b{color:var(--teal)}.legend .forecast{color:#436ead}.legend .expected{color:var(--red)}
+.outcome{font-weight:700;color:var(--teal)}.alert{color:var(--red)}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:top}th{font-size:14px}td{font-size:14px}
+.scroll{overflow-x:auto}.sub{color:var(--muted);font-size:14px}.report{display:inline-block;margin-top:24px;color:var(--teal)}
+@media(max-width:670px){.two{grid-template-columns:1fr}header{padding-left:20px;padding-right:20px}canvas{height:210px}}
+</style>
+</head>
+<body>
+<header>
+ <small>Telecom Data &amp; AI · ML Engineer</small>
+ <h1>Shanghai Telecom</h1>
+ <p id="test-period">Офлайн-демонстрация по журналам мобильных сессий.</p>
+</header>
+<main>
+ <nav role="tablist" aria-label="Разделы демонстрации">
+  <button role="tab" id="tab-alerts" aria-controls="alerts" aria-selected="true">Сигналы</button>
+  <button role="tab" id="tab-load" aria-controls="load" aria-selected="false">Нагрузка</button>
+  <button role="tab" id="tab-sessions" aria-controls="sessions" aria-selected="false">Сессии</button>
+  <button role="tab" id="tab-users" aria-controls="users" aria-selected="false">Мобильность</button>
+ </nav>
+ <section id="alerts" role="tabpanel" aria-labelledby="tab-alerts"></section>
+ <section id="load" role="tabpanel" aria-labelledby="tab-load" hidden></section>
+ <section id="sessions" role="tabpanel" aria-labelledby="tab-sessions" hidden></section>
+ <section id="users" role="tabpanel" aria-labelledby="tab-users" hidden></section>
+ <a class="report" href="metrics.json">Скачать метрики и результаты экспериментов (JSON)</a>
+</main>
+<script type="application/json" id="data"><!-- RESULT_DATA --></script>
+<script>
+"use strict";
+const m=JSON.parse(document.getElementById("data").textContent);
+const $=id=>document.getElementById(id);
+const f=(n,d=1)=>Number.isFinite(n)?n.toLocaleString("ru-RU",{minimumFractionDigits:d,maximumFractionDigits:d}):"—";
+const pct=(n,d=1)=>Number.isFinite(n)?f(n*100,d)+" %":"—";
+const date=s=>s.replace("T"," ").slice(0,16);
+const dayStamp=s=>Date.parse(s.slice(0,10)+"T00:00:00Z");
+const dayFormat=new Intl.DateTimeFormat("ru-RU",{dateStyle:"medium",timeZone:"UTC"});
+const testPeriod=dayFormat.formatRange(dayStamp(m.configuration.test_start),dayStamp(m.configuration.end)-86400000);
+$("test-period").textContent+=" Тестовый период — "+testPeriod+".";
+const site=n=>n<0?"—":"БС "+String(n+1).padStart(4,"0");
+const cards=(pairs)=>'<div class="metrics">'+pairs.map(([value, name])=>'<div class="metric"><strong>'+value+'</strong><span>'+name+'</span></div>').join("")+'</div>';
+const table=(heads,rows)=>'<div class="scroll"><table><thead><tr>'+heads.map(h=>'<th scope="col">'+h+'</th>').join("")+'</tr></thead><tbody>'+rows.map(r=>'<tr>'+r.map(cell=>'<td>'+cell+'</td>').join("")+'</tr>').join("")+'</tbody></table></div>';
+const labels={tp:"Точное срабатывание",fp:"Ложный сигнал",fn:"Пропуск длительного интервала",censored:"Интервал открыт на границе",network_signal:"Снижение активности в выборке"};
+const reasons={shared_drop:"Общее снижение активности. Проверить полноту журналов и состояние сети.",missing_location:"В журнале велика доля записей без координат. Проверить полноту геопривязки.",local_silence:"Большинство ближайших точек остаются активны. Проверить состояние узла и его журнал.",weak_activity:"У ближайших точек тоже мало активности. Сверить общий спрос и телеметрию.",unknown_neighbors:"Для сравнения с соседями недостаточно данных."};
+const mobilityReasons={high_apparent_speed:"резкий скачок координат",overlapping_sessions:"перекрытие сессий разных БС",unusual_combination:"редкая комбинация признаков"};
+
+function chart(canvas, series, opts={}) {
+ const rect=canvas.getBoundingClientRect();
+ if(!rect.width || !rect.height) return;
+ const ratio=devicePixelRatio||1;
+ canvas.width=rect.width*ratio;canvas.height=rect.height*ratio;
+ const c=canvas.getContext("2d");c.scale(ratio,ratio);
+ const pad={left:42,right:16,top:15,bottom:29};
+ const xw=rect.width-pad.left-pad.right, yh=rect.height-pad.top-pad.bottom;
+ const n=series[0].y.length, max=Math.max(.15,...series.flatMap(s=>s.y.filter(v=>v!==null)));
+ const x=i=>pad.left+i*xw/Math.max(1,n-1),y=v=>pad.top+yh-(v/max)*yh;
+ c.font="12px Segoe UI";c.textBaseline="middle";
+ for(let i=0;i<5;i++){
+  const val=max*i/4, py=y(val);c.strokeStyle="#dbe6e3";c.beginPath();c.moveTo(pad.left,py);c.lineTo(rect.width-pad.right,py);c.stroke();
+  c.fillStyle="#52666d";c.textAlign="right";c.fillText(f(val,max<1?2:1),pad.left-6,py);
+ }
+ c.textAlign="center";
+ for(let i=0;i<n;i+=(opts.step||4)){c.fillText(String(opts.first+i),x(i),rect.height-13);}
+ if(opts.marker!==undefined){
+  c.setLineDash([4,3]);c.strokeStyle="#495554";c.beginPath();c.moveTo(x(opts.marker),pad.top);c.lineTo(x(opts.marker),y(0));c.stroke();
+ }
+ for(const line of series){
+  c.strokeStyle=line.color;c.lineWidth=line.width||2;c.setLineDash(line.dash||[]);c.beginPath();
+  let pen=false;
+  line.y.forEach((v,i)=>{if(v===null){pen=false;return;}if(pen)c.lineTo(x(i),y(v));else c.moveTo(x(i),y(v));pen=true;});
+  c.stroke();
+ }
+ c.setLineDash([]);
+}
+
+const a=m.outage;
+$("alerts").innerHTML='<h2>Сигналы отсутствия активности</h2><p class="lede">Система проверяет точку через '+a.observed_hours_at_scoring+' ч без видимых сессий и оценивает риск того, что весь интервал продлится не менее '+a.long_hours+' ч. Карточка показывает признаки для проверки.</p>'+
+cards([[pct(a.classification.precision),"Precision сигнала"],[pct(a.classification.recall),"Recall сигнала"],[f(a.test_mae_h)+" ч","MAE длительности интервала"],[f(a.test_complete,0),"завершённых эпизодов"]])+
+'<div class="frame"><div class="row"><label for="episode">Эпизод</label><select id="episode"></select><button class="primary" id="reveal">Показать исход</button></div><div id="incident" aria-live="polite"></div><canvas id="incident-chart" role="img" aria-label="График средней одновременной нагрузки относительно начала тишины"></canvas><div class="legend"><span><b>●</b> Журнал</span><span class="expected">┄ Сезонное ожидание</span></div><p class="sub">Ось X — часы от начала интервала. Пунктирная линия показывает момент оценки. Ось Y — среднее число одновременных сессий.</p></div>';
+a.examples.forEach((e,i)=>{const option=new Option(site(e.site)+" · "+date(e.start),i);$("episode").append(option);});
+$("episode").selectedIndex=Math.max(0,a.examples.findIndex(e=>e.label==="network_signal"));
+let revealed=false;
+function incident(){
+ const e=a.examples[Number($("episode").value)];if(!e)return;
+ $("reveal").textContent=revealed?"Скрыть исход":"Показать исход";
+ const outcome=e.actual_h===null?"До конца наблюдений прошло как минимум "+e.observed_h+" ч без активности.":"Активность вернулась через "+e.actual_h+" ч.";
+ $("incident").innerHTML='<p class="outcome '+(e.alert?'alert':'')+'">'+(e.alert?"Сигнал выдан":"Сигнал ниже порога")+' · '+date(e.as_of)+'</p>'+
+ cards([[pct(e.p_long),"вероятность длительного интервала"],[f(e.predicted_h)+" ч","прогноз всей длительности"],
+ [pct(e.neighbors_active,0),"активные ближайшие точки"],[pct(e.missing_share),"доля пропущенных координат"]])+
+ '<p>'+reasons[e.diagnosis]+' Сезонное ожидание по точке — '+f(e.expected_sessions,2)+' одновременной сессии. Поток записей по выборке — '+pct(e.city_activity_ratio,0)+' от сезонного уровня.</p>'+
+ (revealed?'<p><strong>'+labels[e.label]+'</strong>. '+outcome+'</p>':'');
+ const preview=Math.max(48,e.known_points+1);
+ const visible=revealed?e.actual_series.length:Math.min(preview,e.actual_series.length);
+ chart($("incident-chart"),[
+  {y:e.expected_series.slice(0,visible),color:"#a64529",dash:[5,5]},
+  {y:e.actual_series.slice(0,visible).map((v,i)=>revealed||i<e.known_points?v:null),color:"#086956",width:2.5}
+ ],{first:-12,step:Math.max(6,Math.ceil(visible/10)),marker:e.known_points});
+}
+$("episode").addEventListener("change",()=>{revealed=false;incident();});
+$("reveal").addEventListener("click",()=>{revealed=!revealed;incident();});
+
+const l=m.load, lp=l.test[l.model];
+$("load").innerHTML='<h2>Почасовая нагрузка</h2><p class="lede">Прогноз среднего числа одновременных сессий по точке на следующий час. Нагрузка вычисляется по суммарному времени пересечения сессий с часом.</p>'+
+cards([[f(l.sites,0),"точек в прогнозе"],[f(lp.mae_sessions,3),"MAE, сессии"],[pct(lp.wape),"WAPE"],[f(lp.active_mae_sessions,3),"MAE в активные часы"]])+
+'<div class="frame"><canvas id="load-chart" role="img" aria-label="Средняя фактическая и прогнозная нагрузка по часам суток"></canvas><div class="legend"><span><b>●</b> Факт</span><span class="forecast">┄ Прогноз</span></div><p class="sub">Среднее по точкам и дням тестового периода. Ось X — час суток, ось Y — среднее число одновременных сессий.</p></div>'+
+table(["Модель","MAE","MAE на пиках","WAPE"],Object.entries(l.test).map(([k,v])=>[({last_hour:"Последний час",last_week:"Неделю назад",seasonal_mean:"Среднее по часу недели"})[k]||"Градиентный бустинг",f(v.mae_sessions,3),f(v.peak_mae_sessions,3),pct(v.wape)]));
+function loadChart(){
+ chart($("load-chart"),[{y:l.hour_of_day.map(v=>v.actual),color:"#086956"},
+ {y:l.hour_of_day.map(v=>v.prediction),color:"#436ead",dash:[5,5]}],{first:0,step:3});
+}
+
+const d=m.duration,s=m.station;
+$("sessions").innerHTML='<h2>Прогноз при старте сессии</h2><p class="lede">Модель длительности использует время старта и доступную историю. Следующая БС оценивается по частотам переходов и личной истории подключений.</p>'+
+cards([[f(d.test[d.model].mae_min)+" мин","MAE длительности"],[pct(s.test[s.model].top_1),"Top‑1 следующей БС"],[pct(s.test[s.model].top_3),"Top‑3 следующей БС"],[pct(s.coverage),"стартов с проверяемой целью"]])+
+'<div class="two"><div><h3>Длительность</h3>'+table(["Старт","Факт, мин","Прогноз, мин"],d.examples.map(e=>[date(e.time),f(e.actual_min),f(e.predicted_min)]))+
+'</div><div><h3>Следующая точка</h3>'+table(["Старт","Факт","Первые кандидаты"],s.examples.map(e=>[date(e.time),site(e.actual),e.prediction.map(site).join(", ")]))+'</div></div>';
+
+const u=m.clusters,v=m.mobility;
+$("users").innerHTML='<h2>Профили и аномалии мобильности</h2><p class="lede">K-means группирует пользователей по наблюдаемой активности. Isolation Forest ранжирует переходы между координатами, а оценку дополняет стресс-тест с подстановкой дальнего назначения.</p>'+
+cards([[f(u.k,0),"число кластеров"],[f(u.test_silhouette,2),"коэффициент силуэта на тесте"],[pct(v.flag_rate),"помечено переходов"],[pct(v.stress_test?.isolation_forest.injected_recall),"найдено подстановок"]])+
+'<h3>Медианы профилей на обучении</h3>'+table(["Группа","Пользователи","Сессий в день","Доля основной БС","Переходы дальше 50 м"],u.profiles.map(e=>[e.cluster,f(e.train_users,0),f(e.sessions_per_day),pct(e.main_site_share),pct(e.site_change_share)]))+
+'<h3>Переходы с высокими оценками аномальности</h3>'+table(["Время","Расстояние, км","Интервал, мин","Указание"],v.examples.map(e=>[date(e.time),f(e.distance_km,2),f(e.gap_min,2),e.evidence.map(k=>mobilityReasons[k]).join(", ")]))+
+'<p class="sub">Оценка на подстановках относится к искусственным скачкам между точками. Проверенных меток реальных перемещений в журнале нет.</p>';
+const tabs=[...document.querySelectorAll('[role="tab"]')];
+function selectTab(tab){
+ tabs.forEach(b=>{const on=b===tab;b.setAttribute("aria-selected",on);b.tabIndex=on?0:-1;$(b.getAttribute("aria-controls")).hidden=!on;});
+ incident();loadChart();
+}
+tabs.forEach((tab,i)=>{
+ tab.addEventListener("click",()=>selectTab(tab));
+ tab.addEventListener("keydown",ev=>{
+  if(!["ArrowRight","ArrowLeft","Home","End"].includes(ev.key))return;
+  ev.preventDefault();
+  const j=ev.key==="Home"?0:ev.key==="End"?tabs.length-1:(i+tabs.length+(ev.key==="ArrowRight"?1:-1))%tabs.length;
+  selectTab(tabs[j]);tabs[j].focus();
+ });
+});
+selectTab(tabs[0]);
+window.addEventListener("resize",()=>{incident();loadChart();});
+</script>
+</body>
+</html>

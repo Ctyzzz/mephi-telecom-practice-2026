@@ -1,0 +1,14 @@
+{
+  "seed": 2026,
+  "start": "2014-06-01",
+  "validation_start": "2014-10-01",
+  "test_start": "2014-11-01",
+  "end": "2014-12-01",
+  "training_sample": 320000,
+  "threads": 6,
+  "minimum_site_train_days": 24,
+  "minimum_site_expected_sessions": 0.18,
+  "alert_after_hours": 2,
+  "long_gap_hours": 12,
+  "anomaly_tail_fraction": 0.01
+}
