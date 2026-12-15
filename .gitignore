@@ -1,0 +1,8 @@
+.cache/
+.venv/
+__pycache__/
+*.py[cod]
+/Shanghai-Telcome-Six-Months-DataSet/
+*.xlsx
+*.zip
+*.joblib
